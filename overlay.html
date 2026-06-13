@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Signal — Variety Stream Overlay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Saira+SemiCondensed:wght@500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+<style>
+  /* ============ TOKENS ============ */
+  :root{
+    --bg-deep:#07070b;
+    --glass-blur:14px;
+    --r:18px;
+    --hair:rgba(255,255,255,.14);
+    --shadow:0 14px 40px rgba(0,0,0,.45), 0 2px 0 rgba(255,255,255,.04) inset;
+    --ease:cubic-bezier(.22,.61,.36,1);
+    /* mode-driven (defaults = IRL) */
+    --accent:#ffb454;
+    --accent2:#ff7a59;
+    --glow:rgba(255,160,84,.55);
+    --panel:rgba(26,20,16,.55);
+    --panel-2:rgba(20,15,11,.72);
+    --ink:#fff7ee;
+    --ink-soft:rgba(255,247,238,.66);
+    --motif:.12;
+  }
+
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:100%;height:100%}
+  body{
+    background:transparent;
+    font-family:"Saira SemiCondensed",system-ui,sans-serif;
+    color:var(--ink);
+    overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* preview-only backdrop so you can judge contrast over "video". Removed when live. */
+  body:not(.live)::before{
+    content:"";position:fixed;inset:0;z-index:0;
+    background:
+      radial-gradient(120% 80% at 30% 10%, #2a2f3a 0%, #14161d 55%, #0a0b0f 100%),
+      repeating-conic-gradient(#0000 0% 25%, rgba(255,255,255,.03) 0% 50%) 0 0/46px 46px;
+  }
+
+  /* ============ STAGE (9:16 broadcast frame) ============ */
+  .stage{
+    position:fixed; inset:0; z-index:2;
+    display:flex; flex-direction:column; justify-content:space-between;
+    padding:clamp(14px,2.2vmin,30px);
+    --pad:clamp(14px,2.2vmin,30px);
+  }
+
+  /* corner brackets — the connective "channel hardware" language */
+  .brackets span{
+    position:absolute; width:clamp(34px,5vmin,60px); height:clamp(34px,5vmin,60px);
+    border:2.5px solid var(--accent);
+    filter:drop-shadow(0 0 8px var(--glow));
+    opacity:.92; pointer-events:none;
+    transition:border-color .5s var(--ease);
+  }
+  .brackets .tl{top:6px;left:6px;border-right:0;border-bottom:0;border-top-left-radius:10px}
+  .brackets .tr{top:6px;right:6px;border-left:0;border-bottom:0;border-top-right-radius:10px}
+  .brackets .bl{bottom:6px;left:6px;border-right:0;border-top:0;border-bottom-left-radius:10px}
+  .brackets .br{bottom:6px;right:6px;border-left:0;border-top:0;border-bottom-right-radius:10px}
+
+  /* ambient motif (per-mode), sits behind content inside stage */
+  .ambient{position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:var(--motif)}
+  .stripe{position:absolute;inset:-30% -60%;z-index:-1;pointer-events:none;opacity:0;
+    background:repeating-linear-gradient(115deg, transparent 0 60px, var(--accent) 60px 64px, transparent 64px 130px);
+    animation:slide 9s linear infinite}
+
+  /* ============ TOP BAND ============ */
+  .topband{position:relative;display:flex;flex-direction:column;gap:clamp(10px,1.6vmin,16px)}
+  .idrow{display:flex;align-items:center;gap:12px}
+  .livepill{
+    display:inline-flex;align-items:center;gap:8px;
+    font-weight:800;letter-spacing:.08em;font-size:clamp(13px,1.8vmin,18px);
+    padding:7px 13px;border-radius:999px;
+    background:linear-gradient(180deg,var(--accent),var(--accent2));
+    color:#0b0b0e;box-shadow:0 6px 18px var(--glow);text-transform:uppercase;
+  }
+  .livepill .dot{width:9px;height:9px;border-radius:50%;background:#0b0b0e;animation:pulse 1.4s var(--ease) infinite}
+  .livepill .uptime{font-family:"Space Mono",monospace;font-weight:700;letter-spacing:0;opacity:.85}
+  .brand{
+    font-family:"Bricolage Grotesque",sans-serif;font-weight:800;
+    font-size:clamp(20px,3vmin,32px);line-height:1;letter-spacing:-.01em;
+    text-shadow:0 2px 14px rgba(0,0,0,.6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .counters{margin-left:auto;display:flex;gap:8px}
+  .counter{
+    display:inline-flex;align-items:center;gap:6px;
+    background:var(--panel);backdrop-filter:blur(var(--glass-blur));
+    border:1px solid var(--hair);border-radius:12px;padding:6px 11px;
+    font-family:"Space Mono",monospace;font-weight:700;font-size:clamp(12px,1.7vmin,16px);
+    box-shadow:var(--shadow);
+  }
+  .counter i{font-style:normal;color:var(--accent);font-size:1.05em;filter:drop-shadow(0 0 6px var(--glow))}
+  .counters[hidden]{display:none}
+
+  /* ---- HERO: reactive goal meter (the signature element) ---- */
+  .goal{
+    background:var(--panel);backdrop-filter:blur(var(--glass-blur));
+    border:1px solid var(--hair);border-radius:var(--r);
+    padding:clamp(11px,1.6vmin,18px) clamp(13px,2vmin,22px);
+    box-shadow:var(--shadow);position:relative;overflow:hidden;
+  }
+  .goal::after{content:"";position:absolute;inset:0;border-radius:inherit;
+    background:linear-gradient(180deg,rgba(255,255,255,.06),transparent 40%);pointer-events:none}
+  .goalhead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:9px}
+  .goallabel{font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+    font-size:clamp(11px,1.5vmin,15px);color:var(--ink-soft)}
+  .goalnum{font-family:"Space Mono",monospace;font-size:clamp(14px,2vmin,20px);font-weight:700}
+  .goalnum b{color:var(--accent);text-shadow:0 0 12px var(--glow)}
+  .track{position:relative;height:clamp(16px,2.4vmin,24px);border-radius:999px;
+    background:rgba(0,0,0,.42);box-shadow:inset 0 2px 6px rgba(0,0,0,.5);overflow:hidden}
+  .fill{position:absolute;inset:0 100% 0 0;border-radius:999px;
+    background:linear-gradient(90deg,var(--accent2),var(--accent));
+    box-shadow:0 0 18px var(--glow);transition:right 1.1s var(--ease)}
+  .fill .sheen{position:absolute;inset:0;border-radius:inherit;
+    background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);
+    background-size:220% 100%;animation:sheen 2.6s linear infinite}
+  .ticks{position:absolute;inset:0;display:flex;justify-content:space-between;padding:0 2px;pointer-events:none}
+  .ticks i{width:1px;background:rgba(255,255,255,.16)}
+  .goal.bump{animation:bump .5s var(--ease)}
+  .goal.bump .goalnum b{animation:flash .5s var(--ease)}
+
+  /* ---- alert toast ---- */
+  .alert{
+    position:relative;display:flex;align-items:center;gap:11px;
+    background:var(--panel-2);backdrop-filter:blur(var(--glass-blur));
+    border:1px solid var(--hair);border-left:4px solid var(--accent);
+    border-radius:14px;padding:10px 15px;box-shadow:var(--shadow);
+    transform:translateY(-14px);opacity:0;transition:all .45s var(--ease);
+  }
+  .alert.show{transform:translateY(0);opacity:1}
+  .alert[hidden]{display:none}
+  .alerticon{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;
+    background:linear-gradient(180deg,var(--accent),var(--accent2));color:#0b0b0e;
+    font-size:18px;box-shadow:0 4px 14px var(--glow)}
+  .alerttext{display:flex;gap:7px;align-items:baseline;font-size:clamp(13px,1.9vmin,18px)}
+  .alerttext b{font-weight:800;color:var(--accent)}
+  .alerttext span{color:var(--ink-soft)}
+
+  /* ============ FACECAM FRAME ============ */
+  .cam{position:absolute;width:clamp(150px,26vmin,260px);aspect-ratio:1/1;pointer-events:none;z-index:1}
+  .cam[data-pos="tl"]{top:22%;left:var(--pad)}
+  .cam[data-pos="tr"]{top:22%;right:var(--pad)}
+  .cam[data-pos="bl"]{bottom:16%;left:var(--pad)}
+  .cam[data-pos="br"]{bottom:16%;right:var(--pad)}
+  .cam[data-pos="off"]{display:none}
+  .cam .br{position:absolute;width:26px;height:26px;border:3px solid var(--accent);filter:drop-shadow(0 0 7px var(--glow))}
+  .cam .t-l{top:0;left:0;border-right:0;border-bottom:0;border-radius:8px 0 0 0}
+  .cam .t-r{top:0;right:0;border-left:0;border-bottom:0;border-radius:0 8px 0 0}
+  .cam .b-l{bottom:0;left:0;border-right:0;border-top:0;border-radius:0 0 0 8px}
+  .cam .b-r{bottom:0;right:0;border-left:0;border-top:0;border-radius:0 0 8px 0}
+  .camtag{position:absolute;left:50%;bottom:-12px;transform:translateX(-50%);
+    background:linear-gradient(180deg,var(--accent),var(--accent2));color:#0b0b0e;
+    font-weight:800;letter-spacing:.08em;text-transform:uppercase;font-size:11px;
+    padding:4px 12px;border-radius:999px;white-space:nowrap;box-shadow:0 4px 14px var(--glow)}
+
+  /* ============ BOTTOM NOW-BAR ============ */
+  .nowbar{
+    position:relative;display:flex;align-items:center;gap:clamp(10px,1.4vmin,16px);
+    background:var(--panel);backdrop-filter:blur(var(--glass-blur));
+    border:1px solid var(--hair);border-radius:var(--r);
+    padding:clamp(10px,1.5vmin,16px) clamp(13px,2vmin,22px);box-shadow:var(--shadow);
+    max-width:84%;            /* leave TikTok's right gift rail clear */
+  }
+  .modechip{
+    font-weight:800;letter-spacing:.1em;text-transform:uppercase;font-size:clamp(13px,1.8vmin,17px);
+    padding:7px 14px;border-radius:11px;color:#0b0b0e;
+    background:linear-gradient(180deg,var(--accent),var(--accent2));box-shadow:0 5px 16px var(--glow);
+    white-space:nowrap;
+  }
+  .nowtext{display:flex;align-items:baseline;gap:9px;min-width:0}
+  .nowlabel{font-weight:700;letter-spacing:.14em;font-size:clamp(10px,1.3vmin,13px);color:var(--ink-soft)}
+  .nowtext b{font-family:"Bricolage Grotesque",sans-serif;font-weight:700;
+    font-size:clamp(16px,2.3vmin,24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    text-shadow:0 2px 12px rgba(0,0,0,.5)}
+  .handle{margin-left:auto;font-family:"Space Mono",monospace;font-weight:700;
+    font-size:clamp(12px,1.7vmin,16px);color:var(--ink-soft);white-space:nowrap}
+  .cta{
+    font-weight:700;font-size:clamp(13px,1.9vmin,18px);white-space:nowrap;
+    color:var(--ink);border:1px dashed var(--accent);border-radius:11px;padding:7px 14px;
+    transition:opacity .4s var(--ease);
+  }
+
+  /* ============ PER-MODE SKINS ============ */
+  .stage[data-mode="irl"]{--accent:#ffb454;--accent2:#ff7a59;--glow:rgba(255,160,84,.55);
+    --panel:rgba(28,20,14,.55);--panel-2:rgba(22,15,10,.74);--ink:#fff7ee;--ink-soft:rgba(255,247,238,.66);--motif:.13}
+  .stage[data-mode="irl"] .ambient{
+    background:radial-gradient(40% 30% at 22% 18%, rgba(255,176,84,.5), transparent 70%),
+               radial-gradient(34% 26% at 80% 30%, rgba(255,122,89,.4), transparent 72%);
+    animation:drift 22s ease-in-out infinite alternate}
+
+  .stage[data-mode="solo"]{--accent:#9b8cff;--accent2:#6dd5c0;--glow:rgba(155,140,255,.5);
+    --panel:rgba(20,18,42,.55);--panel-2:rgba(15,13,34,.74);--ink:#f2f0ff;--ink-soft:rgba(242,240,255,.62);--motif:.16}
+  .stage[data-mode="solo"] .ambient{
+    background:
+      radial-gradient(2px 2px at 20% 30%, #fff8, transparent),
+      radial-gradient(2px 2px at 70% 60%, #fff6, transparent),
+      radial-gradient(1.5px 1.5px at 45% 80%, #fff7, transparent),
+      radial-gradient(2px 2px at 85% 25%, #fff6, transparent),
+      radial-gradient(1.5px 1.5px at 33% 55%, #fff5, transparent);
+    background-size:cover;animation:floatY 16s ease-in-out infinite alternate}
+
+  .stage[data-mode="rpg"]{--accent:#59e0a6;--accent2:#e9c46a;--glow:rgba(89,224,166,.45);
+    --panel:rgba(15,26,22,.62);--panel-2:rgba(11,20,17,.78);--ink:#eafff4;--ink-soft:rgba(234,255,244,.6);--motif:.1}
+  .stage[data-mode="rpg"] .ambient{
+    background:
+      linear-gradient(transparent 96%, rgba(233,196,106,.5) 0) 0 0/40px 40px,
+      linear-gradient(90deg, transparent 96%, rgba(233,196,106,.5) 0) 0 0/40px 40px,
+      radial-gradient(60% 50% at 50% 0%, rgba(89,224,166,.25), transparent 70%);
+    animation:drift 30s linear infinite}
+  .stage[data-mode="rpg"] .modechip{border:1.5px solid rgba(233,196,106,.9);box-shadow:0 0 0 2px rgba(233,196,106,.25),0 5px 16px var(--glow)}
+  .stage[data-mode="rpg"] .brackets span{border-width:2px;box-shadow:0 0 0 3px rgba(233,196,106,.18)}
+
+  .stage[data-mode="online"]{--accent:#22d3ee;--accent2:#f0398b;--glow:rgba(34,211,238,.5);
+    --panel:rgba(8,12,18,.6);--panel-2:rgba(6,9,14,.8);--ink:#eafdff;--ink-soft:rgba(234,253,255,.62);--motif:.1}
+  .stage[data-mode="online"] .ambient{
+    background:repeating-linear-gradient(0deg, rgba(255,255,255,.06) 0 1px, transparent 1px 4px);
+    animation:flicker 5s steps(60) infinite}
+  .stage[data-mode="online"] .stripe{opacity:.12}
+  .stage[data-mode="online"] .modechip{clip-path:polygon(10% 0,100% 0,90% 100%,0 100%)}
+  .stage[data-mode="online"] .livepill{clip-path:polygon(7% 0,100% 0,93% 100%,0 100%)}
+
+  .stage[data-mode="sports"]{--accent:#ff3b3b;--accent2:#ff7a45;--glow:rgba(255,59,59,.5);
+    --panel:rgba(10,19,38,.66);--panel-2:rgba(7,14,30,.82);--ink:#f4f8ff;--ink-soft:rgba(244,248,255,.66);--motif:.1}
+  .stage[data-mode="sports"] .ambient{
+    background:repeating-linear-gradient(115deg, transparent 0 22px, rgba(255,255,255,.05) 22px 44px)}
+  .stage[data-mode="sports"] .stripe{opacity:.1}
+  .stage[data-mode="sports"] .nowbar{border-left:6px solid var(--accent);padding-left:0}
+  .stage[data-mode="sports"] .modechip{border-radius:0 11px 11px 0;font-style:italic}
+  .stage[data-mode="sports"] .brand{font-style:italic;text-transform:uppercase}
+
+  /* ============ KEYFRAMES ============ */
+  @keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.6);opacity:.4}}
+  @keyframes sheen{0%{background-position:120% 0}100%{background-position:-120% 0}}
+  @keyframes bump{0%,100%{transform:scale(1)}40%{transform:scale(1.012)}}
+  @keyframes flash{0%,100%{filter:none}40%{filter:drop-shadow(0 0 16px var(--accent)) brightness(1.5)}}
+  @keyframes slide{to{transform:translateX(33%)}}
+  @keyframes drift{to{transform:translate(2%,1.5%) scale(1.06)}}
+  @keyframes floatY{to{transform:translateY(-3%)}}
+  @keyframes flicker{0%,100%{opacity:var(--motif)}48%{opacity:calc(var(--motif) * .7)}50%{opacity:calc(var(--motif) * 1.3)}52%{opacity:var(--motif)}}
+
+  @media (prefers-reduced-motion: reduce){
+    .livepill .dot,.fill .sheen,.ambient,.stripe,.goal.bump,.cta{animation:none!important;transition:none!important}
+  }
+  body.reduce .livepill .dot,
+  body.reduce .fill .sheen,
+  body.reduce .ambient,
+  body.reduce .stripe{animation:none!important}
+
+  /* ============ STUDIO (setup — hidden when live) ============ */
+  .studio{
+    position:fixed;top:0;right:0;height:100%;width:min(420px,92vw);z-index:50;
+    background:rgba(10,11,16,.94);backdrop-filter:blur(20px);
+    border-left:1px solid rgba(255,255,255,.1);box-shadow:-20px 0 60px rgba(0,0,0,.5);
+    display:flex;flex-direction:column;color:#e9ecf4;
+    font-family:"Saira SemiCondensed",sans-serif;transition:transform .4s var(--ease)}
+  .studio.hide{transform:translateX(100%)}
+  .studio h1{font-family:"Bricolage Grotesque",sans-serif;font-size:22px;font-weight:800;padding:20px 22px 4px}
+  .studio .sub{padding:0 22px 14px;color:#9aa0b0;font-size:14px;line-height:1.4}
+  .studio .body{overflow-y:auto;padding:4px 22px 22px;flex:1}
+  .field{margin-bottom:16px}
+  .field label{display:block;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9aa0b0;margin-bottom:6px;font-weight:700}
+  .field input[type=text],.field input[type=number]{
+    width:100%;background:#15171f;border:1px solid #2a2e3a;border-radius:10px;
+    color:#fff;padding:11px 13px;font-size:15px;font-family:inherit}
+  .field input:focus-visible{outline:2px solid #6dd5c0;outline-offset:1px;border-color:#6dd5c0}
+  .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .modes button{
+    background:#15171f;border:1px solid #2a2e3a;color:#cfd3df;border-radius:10px;
+    padding:11px 6px;font-weight:800;letter-spacing:.04em;cursor:pointer;font-family:inherit;
+    text-transform:uppercase;font-size:13px;transition:.15s}
+  .modes button:hover{border-color:#4a5060}
+  .modes button[aria-pressed="true"]{background:linear-gradient(180deg,#3a3f4f,#23262f);border-color:#6dd5c0;color:#fff;box-shadow:0 0 0 1px #6dd5c0}
+  .modes button:focus-visible{outline:2px solid #6dd5c0;outline-offset:2px}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .toggle{display:flex;align-items:center;justify-content:space-between;background:#15171f;border:1px solid #2a2e3a;border-radius:10px;padding:11px 13px;margin-bottom:10px}
+  .toggle span{font-size:14px}
+  .toggle input{width:18px;height:18px;accent-color:#6dd5c0;cursor:pointer}
+  .out{background:#0c1822;border:1px solid #16323f;border-radius:12px;padding:14px;margin-top:6px}
+  .out .lbl{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#5fb3c9;font-weight:700;margin-bottom:8px}
+  .out code{display:block;background:#06121a;border:1px solid #123;border-radius:8px;padding:10px;
+    font-family:"Space Mono",monospace;font-size:12px;color:#9fe;word-break:break-all;max-height:80px;overflow:auto}
+  .btnrow{display:flex;gap:8px;margin-top:10px}
+  .btn{flex:1;border:0;border-radius:10px;padding:12px;font-weight:800;cursor:pointer;font-family:inherit;font-size:14px;letter-spacing:.02em}
+  .btn.primary{background:linear-gradient(180deg,#6dd5c0,#46b8a2);color:#04110d}
+  .btn.ghost{background:#1b1e27;color:#cfd3df;border:1px solid #2a2e3a}
+  .btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .note{font-size:12.5px;color:#8a90a0;line-height:1.5;margin-top:14px;border-top:1px solid #20242e;padding-top:14px}
+  .note b{color:#cfd3df}
+  .editbtn{position:fixed;top:14px;right:14px;z-index:49;background:rgba(10,11,16,.85);
+    color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:9px 14px;
+    font-weight:700;cursor:pointer;font-family:"Saira SemiCondensed",sans-serif;backdrop-filter:blur(10px)}
+  .editbtn[hidden]{display:none}
+  .editbtn:focus-visible{outline:2px solid #6dd5c0;outline-offset:2px}
+</style>
+</head>
+<body>
+
+  <main class="stage" id="stage" data-mode="irl">
+    <div class="ambient"></div>
+    <div class="stripe"></div>
+    <div class="brackets"><span class="tl"></span><span class="tr"></span><span class="bl"></span><span class="br"></span></div>
+
+    <header class="topband">
+      <div class="idrow">
+        <span class="livepill"><i class="dot"></i>Live <span class="uptime" id="uptime">00:00:00</span></span>
+        <span class="brand" id="brand">@yourhandle</span>
+        <span class="counters" id="counters" hidden>
+          <span class="counter"><i>&#9829;</i><b id="likes">0</b></span>
+          <span class="counter"><i>&#128065;</i><b id="viewers">0</b></span>
+        </span>
+      </div>
+
+      <div class="goal" id="goalWrap">
+        <div class="goalhead">
+          <span class="goallabel" id="goalLabel">Followers to next goal</span>
+          <span class="goalnum"><b id="goalNow">0</b> / <span id="goalTarget">100</span></span>
+        </div>
+        <div class="track">
+          <div class="fill" id="goalFill"><span class="sheen"></span></div>
+          <span class="ticks" id="ticks"></span>
+        </div>
+      </div>
+
+      <div class="alert" id="alert" hidden>
+        <span class="alerticon" id="alertIcon">&#9733;</span>
+        <span class="alerttext"><b id="alertWho">@someone</b><span id="alertWhat">just followed</span></span>
+      </div>
+    </header>
+
+    <div class="cam" id="cam" data-pos="tl">
+      <span class="br t-l"></span><span class="br t-r"></span><span class="br b-l"></span><span class="br b-r"></span>
+      <span class="camtag" id="camTag">Live Cam</span>
+    </div>
+
+    <footer class="nowbar">
+      <span class="modechip" id="modeChip">IRL</span>
+      <span class="nowtext"><span class="nowlabel">NOW</span> <b id="activity">Hanging out</b></span>
+      <span class="handle" id="handle2">@yourhandle</span>
+      <span class="cta" id="cta">Tap follow &#10084;</span>
+    </footer>
+  </main>
+
+  <!-- ===================== STUDIO ===================== -->
+  <aside class="studio" id="studio">
+    <h1>Overlay Studio</h1>
+    <p class="sub">Set it up here, copy your link, paste it into TikTok Studio. Viewers never see this panel.</p>
+    <div class="body">
+      <div class="field">
+        <label>Mode (the channel reskins per genre)</label>
+        <div class="modes" id="modeBtns">
+          <button data-mode="irl" aria-pressed="true">IRL</button>
+          <button data-mode="solo">Solo</button>
+          <button data-mode="rpg">RPG</button>
+          <button data-mode="online">Online</button>
+          <button data-mode="sports">Sports</button>
+        </div>
+      </div>
+
+      <div class="field"><label>Channel name / brand</label><input type="text" id="f-brand" placeholder="@yourhandle" value="@yourhandle"></div>
+      <div class="field"><label>@handle (shown bottom-right)</label><input type="text" id="f-handle" placeholder="@yourhandle" value="@yourhandle"></div>
+      <div class="field"><label>What's happening now</label><input type="text" id="f-activity" placeholder="Elden Ring / City walk / Ranked grind" value="Hanging out"></div>
+
+      <div class="row2">
+        <div class="field"><label>Goal label</label><input type="text" id="f-goalLabel" value="Followers to next goal"></div>
+        <div class="field"><label>Target</label><input type="number" id="f-goalTarget" value="100" min="1"></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>Current progress</label><input type="number" id="f-goalNow" value="0" min="0"></div>
+        <div class="field"><label>Facecam corner</label>
+          <select id="f-cam" style="width:100%;background:#15171f;border:1px solid #2a2e3a;border-radius:10px;color:#fff;padding:11px 13px;font-size:15px;font-family:inherit">
+            <option value="tl">Top-left</option><option value="tr">Top-right</option>
+            <option value="bl">Bottom-left</option><option value="br">Bottom-right</option>
+            <option value="off">Hidden</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field"><label>Custom call-to-action (blank = rotating prompts)</label><input type="text" id="f-cta" placeholder="leave blank for built-in rotation"></div>
+
+      <div class="toggle"><span>Animate demo activity (test motion &amp; alerts)</span><input type="checkbox" id="f-demo"></div>
+      <div class="toggle"><span>Reduce motion</span><input type="checkbox" id="f-reduce"></div>
+
+      <button class="btn ghost" id="testAlert" style="width:100%;margin-bottom:14px">&#9889; Fire a test alert</button>
+
+      <div class="out">
+        <div class="lbl">Your overlay link (for this mode)</div>
+        <code id="urlOut">—</code>
+        <div class="btnrow">
+          <button class="btn primary" id="copyBtn">Copy link</button>
+          <button class="btn ghost" id="goLive">Preview clean</button>
+        </div>
+      </div>
+
+      <p class="note">
+        <b>Add to TikTok Studio:</b> Scene Editor &rarr; <b>+ Add Source</b> &rarr; <b>Link</b> &rarr; paste &rarr; set size <b>1080&times;1920</b>.<br><br>
+        <b>Variety:</b> make one scene per genre. Click a mode above, copy that link into that scene's Link source, repeat. Switch scenes mid-stream and the overlay reskins.<br><br>
+        <b>Hosting:</b> a Link source needs a web URL. Drop this file on a free static host (e.g. GitHub Pages or a drag-and-drop host) and paste that URL. The settings ride in the link itself.<br><br>
+        <b>Live likes/gifts:</b> the counters &amp; alerts are wired to a feed — point a tool like TikFinity at them, or use demo mode for ambience.
+      </p>
+    </div>
+  </aside>
+  <button class="editbtn" id="editbtn" hidden>Edit overlay</button>
+
+<script>
+(function(){
+  "use strict";
+  const $ = (id)=>document.getElementById(id);
+  const stage = $("stage");
+  const params = new URLSearchParams(location.search);
+  const isLive = params.get("live") === "1";
+
+  const ALL_MODES = ["irl","solo","rpg","online","sports"];
+  const MODE_TAG = {irl:"IRL", solo:"SOLO", rpg:"RPG", online:"ONLINE", sports:"SPORTS"};
+  const CTAS = [
+    "Tap the heart \u2014 let's gooo",
+    "Follow so you don't miss the next one",
+    "Drop a \uD83D\uDD25 if you're vibing",
+    "Gift to push the goal \uD83D\uDC40",
+    "New here? Hit follow \u2764",
+    "Comment where you're watching from"
+  ];
+  const ALERT_KINDS = [
+    {icon:"\u2764", who:"@newfan",   what:"just followed"},
+    {icon:"\uD83C\uDF39", who:"@viewer", what:"sent a Rose"},
+    {icon:"\u2605", who:"@biggift",  what:"gifted x5"},
+    {icon:"\uD83D\uDD25", who:"@hypebot", what:"is on fire in chat"}
+  ];
+
+  // ---------- state ----------
+  const state = {
+    mode: pick("mode","irl", ALL_MODES),
+    brand: params.get("brand") || "@yourhandle",
+    handle: params.get("handle") || "@yourhandle",
+    activity: params.get("activity") || "Hanging out",
+    goalLabel: params.get("goalLabel") || "Followers to next goal",
+    goalTarget: clampNum(params.get("goal") || params.get("goalTarget"), 100, 1),
+    goalNow: clampNum(params.get("goalNow"), 0, 0),
+    cta: params.get("cta") || "",
+    cam: pick("cam","tl",["tl","tr","bl","br","off"]),
+    demo: params.get("demo") === "1",
+    reduce: params.get("reduce") === "1",
+    likes: params.has("likes") ? clampNum(params.get("likes"),0,0) : null,
+    viewers: params.has("viewers") ? clampNum(params.get("viewers"),0,0) : null
+  };
+
+  function pick(key,def,allow){const v=(params.get(key)||"").toLowerCase();return allow.includes(v)?v:def;}
+  function clampNum(v,def,min){const n=parseInt(v,10);return isNaN(n)?def:Math.max(min,n);}
+
+  // ---------- render ----------
+  function render(){
+    stage.dataset.mode = state.mode;
+    $("brand").textContent = state.brand || "@yourhandle";
+    $("handle2").textContent = state.handle || "@yourhandle";
+    $("activity").textContent = state.activity || "Live";
+    $("goalLabel").textContent = state.goalLabel || "Goal";
+    $("goalTarget").textContent = state.goalTarget;
+    $("modeChip").textContent = MODE_TAG[state.mode];
+    $("cam").dataset.pos = state.cam;
+    document.body.classList.toggle("reduce", state.reduce);
+    setGoal(state.goalNow, false);
+    renderCounters();
+    // CTA: custom overrides rotation
+    if(state.cta){ $("cta").textContent = state.cta; }
+  }
+
+  function renderCounters(){
+    const c = $("counters");
+    const show = state.demo || state.likes!==null || state.viewers!==null;
+    c.hidden = !show;
+    if(show){
+      $("likes").textContent = fmt(state.likes ?? 0);
+      $("viewers").textContent = fmt(state.viewers ?? 0);
+    }
+  }
+  function fmt(n){return n>=1000 ? (n/1000).toFixed(n>=10000?0:1)+"K" : String(n);}
+
+  // build ticks once
+  (function(){const t=$("ticks");for(let i=0;i<11;i++)t.appendChild(document.createElement("i"));})();
+
+  function setGoal(now, animate){
+    state.goalNow = now;
+    const pct = Math.min(100, (now/state.goalTarget)*100);
+    $("goalFill").style.right = (100-pct)+"%";
+    $("goalNow").textContent = fmt(now);
+    if(animate){const g=$("goalWrap");g.classList.remove("bump");void g.offsetWidth;g.classList.add("bump");}
+  }
+
+  // ---------- alerts ----------
+  let alertTimer=null;
+  function fireAlert(a){
+    const el=$("alert");
+    $("alertIcon").textContent=a.icon||"\u2605";
+    $("alertWho").textContent=a.who||"@someone";
+    $("alertWhat").textContent=a.what||"joined";
+    el.hidden=false; void el.offsetWidth; el.classList.add("show");
+    clearTimeout(alertTimer);
+    alertTimer=setTimeout(()=>{el.classList.remove("show");setTimeout(()=>el.hidden=true,450);},4200);
+  }
+  // public hook so a real feed (TikFinity, your own script, postMessage) can drive it
+  window.Overlay = {
+    alert: fireAlert,
+    setLikes:(n)=>{state.likes=n;renderCounters();},
+    setViewers:(n)=>{state.viewers=n;renderCounters();},
+    setGoal:(now,target)=>{if(target){state.goalTarget=target;$("goalTarget").textContent=target;}setGoal(now,true);},
+    setMode:(m)=>{if(ALL_MODES.includes(m)){state.mode=m;render();}},
+    setActivity:(t)=>{state.activity=t;$("activity").textContent=t;}
+  };
+  window.addEventListener("message",(e)=>{
+    const d=e.data; if(!d||typeof d!=="object")return;
+    if(d.type==="alert") fireAlert(d);
+    if(d.type==="likes") window.Overlay.setLikes(d.value);
+    if(d.type==="viewers") window.Overlay.setViewers(d.value);
+    if(d.type==="goal") window.Overlay.setGoal(d.now,d.target);
+  });
+
+  // ---------- loops ----------
+  // uptime
+  const t0=Date.now();
+  setInterval(()=>{
+    const s=Math.floor((Date.now()-t0)/1000);
+    const hh=String(Math.floor(s/3600)).padStart(2,"0");
+    const mm=String(Math.floor(s/60)%60).padStart(2,"0");
+    const ss=String(s%60).padStart(2,"0");
+    $("uptime").textContent=`${hh}:${mm}:${ss}`;
+  },1000);
+
+  // rotating CTA (only when no custom cta)
+  let ctaI=0;
+  setInterval(()=>{
+    if(state.cta) return;
+    const el=$("cta"); el.style.opacity=0;
+    setTimeout(()=>{ctaI=(ctaI+1)%CTAS.length; el.textContent=CTAS[ctaI]; el.style.opacity=1;},400);
+  },5200);
+
+  // demo / preview liveliness
+  let demoLoop=null, alertLoop=null;
+  function startDemo(){
+    stopDemo();
+    if(state.likes===null) state.likes=Math.floor(Math.random()*400+120);
+    if(state.viewers===null) state.viewers=Math.floor(Math.random()*60+14);
+    renderCounters();
+    demoLoop=setInterval(()=>{
+      state.likes += Math.floor(Math.random()*9);
+      if(Math.random()<.5) state.viewers += (Math.random()<.7?1:-1);
+      state.viewers=Math.max(1,state.viewers);
+      renderCounters();
+      let n=state.goalNow + Math.floor(Math.random()*3);
+      if(n>=state.goalTarget){ n=0; } // loop the climb so it always feels alive
+      setGoal(n, n!==0);
+    },1800);
+    alertLoop=setInterval(()=>{
+      const a=ALERT_KINDS[Math.floor(Math.random()*ALERT_KINDS.length)];
+      const tag=["x2","x5","x10",""][Math.floor(Math.random()*4)];
+      fireAlert({icon:a.icon, who:a.who, what:a.what});
+    },7000);
+  }
+  function stopDemo(){clearInterval(demoLoop);clearInterval(alertLoop);demoLoop=alertLoop=null;}
+
+  // ====================== STUDIO WIRING ======================
+  const studio=$("studio"), editbtn=$("editbtn");
+
+  function buildURL(){
+    const u=new URL(location.href.split("?")[0]);
+    const p=u.searchParams;
+    p.set("live","1");
+    p.set("mode",state.mode);
+    if(state.brand) p.set("brand",state.brand);
+    if(state.handle) p.set("handle",state.handle);
+    if(state.activity) p.set("activity",state.activity);
+    if(state.goalLabel) p.set("goalLabel",state.goalLabel);
+    p.set("goal",state.goalTarget);
+    if(state.goalNow) p.set("goalNow",state.goalNow);
+    if(state.cta) p.set("cta",state.cta);
+    p.set("cam",state.cam);
+    if(state.demo) p.set("demo","1");
+    if(state.reduce) p.set("reduce","1");
+    return u.toString();
+  }
+  function refreshURL(){ const o=$("urlOut"); if(o) o.textContent=buildURL(); }
+
+  if(!isLive){
+    // hydrate studio inputs from state
+    $("f-brand").value=state.brand;
+    $("f-handle").value=state.handle;
+    $("f-activity").value=state.activity;
+    $("f-goalLabel").value=state.goalLabel;
+    $("f-goalTarget").value=state.goalTarget;
+    $("f-goalNow").value=state.goalNow;
+    $("f-cta").value=state.cta;
+    $("f-cam").value=state.cam;
+    $("f-demo").checked=state.demo;
+    $("f-reduce").checked=state.reduce;
+    [...$("modeBtns").children].forEach(b=>b.setAttribute("aria-pressed", b.dataset.mode===state.mode));
+
+    const bind=(id,key,isNum)=>{$(id).addEventListener("input",e=>{
+      state[key]= isNum ? clampNum(e.target.value, key==="goalTarget"?100:0, key==="goalTarget"?1:0) : e.target.value;
+      render(); refreshURL();
+    });};
+    bind("f-brand","brand"); bind("f-handle","handle"); bind("f-activity","activity");
+    bind("f-goalLabel","goalLabel"); bind("f-goalTarget","goalTarget",true);
+    bind("f-goalNow","goalNow",true); bind("f-cta","cta");
+
+    $("f-cam").addEventListener("change",e=>{state.cam=e.target.value;render();refreshURL();});
+    $("f-reduce").addEventListener("change",e=>{state.reduce=e.target.checked;render();refreshURL();});
+    $("f-demo").addEventListener("change",e=>{
+      state.demo=e.target.checked; refreshURL();
+      if(state.demo) startDemo(); else { stopDemo(); state.likes=state.viewers=null; renderCounters(); }
+    });
+
+    $("modeBtns").addEventListener("click",e=>{
+      const b=e.target.closest("button"); if(!b)return;
+      state.mode=b.dataset.mode;
+      [...$("modeBtns").children].forEach(x=>x.setAttribute("aria-pressed", x===b));
+      render(); refreshURL();
+    });
+
+    $("testAlert").addEventListener("click",()=>{
+      const a=ALERT_KINDS[Math.floor(Math.random()*ALERT_KINDS.length)];
+      fireAlert(a);
+    });
+
+    $("copyBtn").addEventListener("click",async()=>{
+      const url=buildURL();
+      try{ await navigator.clipboard.writeText(url); flash($("copyBtn"),"Copied \u2713"); }
+      catch{ const o=$("urlOut"); const r=document.createRange(); r.selectNodeContents(o);
+        const s=getSelection(); s.removeAllRanges(); s.addRange(r); flash($("copyBtn"),"Selected \u2014 \u2318C"); }
+    });
+    function flash(btn,txt){const t=btn.textContent;btn.textContent=txt;setTimeout(()=>btn.textContent=t,1400);}
+
+    $("goLive").addEventListener("click",()=>{ studio.classList.add("hide"); editbtn.hidden=false; });
+    editbtn.addEventListener("click",()=>{ studio.classList.remove("hide"); editbtn.hidden=true; });
+
+    refreshURL();
+    startDemo();          // studio preview is always lively so you can judge the look
+  } else {
+    studio.remove(); editbtn.remove();
+    document.body.classList.add("live");   // strips the preview backdrop -> fully transparent
+    if(state.demo) startDemo();
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
